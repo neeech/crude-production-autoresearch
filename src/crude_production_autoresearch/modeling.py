@@ -1,11 +1,37 @@
-"""Editable regression factory. LGBMRegressor with L1 objective and train-fitted preprocessing."""
+"""Editable regression factory. Residual LGBMRegressor over persistence with L1 objective."""
+import numpy as np
 from lightgbm import LGBMRegressor
+from sklearn.base import BaseEstimator, RegressorMixin, clone
 from sklearn.compose import ColumnTransformer, make_column_selector
 from sklearn.impute import SimpleImputer
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import FunctionTransformer, OneHotEncoder
 
 from .features import build_features
+
+
+class ResidualPersistenceRegressor(BaseEstimator, RegressorMixin):
+    """Fit an estimator on (y - baseline) and invert by adding baseline at prediction."""
+
+    def __init__(self, estimator, baseline_col='last_prod_pet'):
+        self.estimator = estimator
+        self.baseline_col = baseline_col
+
+    def _extract_baseline(self, X):
+        values = np.asarray(X[self.baseline_col], dtype=np.float64)
+        return np.where(np.isfinite(values), values, 0.0)
+
+    def fit(self, X, y):
+        baseline = self._extract_baseline(X)
+        residual_target = np.asarray(y, dtype=np.float64) - baseline
+        self.estimator_ = clone(self.estimator)
+        self.estimator_.fit(X, residual_target)
+        return self
+
+    def predict(self, X):
+        baseline = self._extract_baseline(X)
+        preds = baseline + self.estimator_.predict(X)
+        return np.maximum(preds, 0.0)
 
 
 def build_model(columns, config):
@@ -22,7 +48,7 @@ def build_model(columns, config):
         ('categorical', encoder, make_column_selector(dtype_exclude='number')),
         ('numeric', numbers, make_column_selector(dtype_include='number')),
     ], sparse_threshold=1.0)
-    return Pipeline([
+    pipeline = Pipeline([
         ('prepare', FunctionTransformer(build_features, validate=False)),
         ('features', transform),
         ('model', LGBMRegressor(
@@ -39,3 +65,4 @@ def build_model(columns, config):
             verbosity=-1,
         )),
     ])
+    return ResidualPersistenceRegressor(estimator=pipeline, baseline_col='last_prod_pet')
