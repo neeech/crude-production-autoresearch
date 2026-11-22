@@ -1,11 +1,10 @@
-"""Editable regression factory. Residual LGBMRegressor over persistence with L1 objective."""
+"""Editable regression factory. Residual LGBMRegressor over persistence with native NaN and categorical handling."""
 import numpy as np
+import pandas as pd
 from lightgbm import LGBMRegressor
-from sklearn.base import BaseEstimator, RegressorMixin, clone
-from sklearn.compose import ColumnTransformer, make_column_selector
-from sklearn.impute import SimpleImputer
+from sklearn.base import BaseEstimator, RegressorMixin, TransformerMixin, clone
 from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import FunctionTransformer, OneHotEncoder
+from sklearn.preprocessing import FunctionTransformer
 
 from .features import build_features
 
@@ -34,23 +33,49 @@ class ResidualPersistenceRegressor(BaseEstimator, RegressorMixin):
         return np.maximum(preds, 0.0)
 
 
+class NativeLGBMPreprocessor(BaseEstimator, TransformerMixin):
+    """Keep numeric NaNs native and cast categoricals to fixed pandas.Categorical."""
+
+    def __init__(self, min_category_frequency=10):
+        self.min_category_frequency = min_category_frequency
+
+    def fit(self, X, y=None):
+        self.all_cols_ = list(X.columns)
+        self.cat_cols_ = set(X.select_dtypes(exclude='number').columns)
+        self.cat_categories_ = {}
+        self.frequent_cats_ = {}
+        for col in self.all_cols_:
+            if col not in self.cat_cols_:
+                continue
+            s = X[col].astype('string').fillna('__MISSING__')
+            vc = s.value_counts()
+            freq = sorted(vc[vc >= self.min_category_frequency].index.tolist())
+            if '__MISSING__' not in freq and (s == '__MISSING__').any():
+                freq.append('__MISSING__')
+            if '__OTHER__' not in freq:
+                freq.append('__OTHER__')
+            self.frequent_cats_[col] = set(freq)
+            self.cat_categories_[col] = freq
+        return self
+
+    def transform(self, X):
+        data = {}
+        for col in self.all_cols_:
+            if col in self.cat_cols_:
+                s = X[col].astype('string').fillna('__MISSING__')
+                s = s.where(s.isin(self.frequent_cats_[col]), '__OTHER__')
+                data[col] = pd.Categorical(s, categories=self.cat_categories_[col])
+            else:
+                arr = pd.to_numeric(X[col], errors='coerce').to_numpy(dtype=np.float64, copy=False)
+                data[col] = np.where(np.isfinite(arr), arr, np.nan)
+        return pd.DataFrame(data, index=X.index)
+
+
 def build_model(columns, config):
     """Choose columns after feature creation, including new experimental columns."""
-    encoder = Pipeline([
-        ('impute', SimpleImputer(strategy='constant', fill_value='__MISSING__')),
-        ('encode', OneHotEncoder(handle_unknown='infrequent_if_exist',
-                                 min_frequency=config['min_category_frequency'])),
-    ])
-    numbers = Pipeline([
-        ('impute', SimpleImputer(strategy='median', add_indicator=True, keep_empty_features=True)),
-    ])
-    transform = ColumnTransformer([
-        ('categorical', encoder, make_column_selector(dtype_exclude='number')),
-        ('numeric', numbers, make_column_selector(dtype_include='number')),
-    ], sparse_threshold=1.0)
     pipeline = Pipeline([
         ('prepare', FunctionTransformer(build_features, validate=False)),
-        ('features', transform),
+        ('features', NativeLGBMPreprocessor(min_category_frequency=config['min_category_frequency'])),
         ('model', LGBMRegressor(
             objective='regression_l1',
             n_estimators=500,
