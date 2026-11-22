@@ -1,9 +1,9 @@
-"""Editable regression factory. Initial model: Ridge with train-fitted preprocessing."""
+"""Editable regression factory. LGBMRegressor with L1 objective and train-fitted preprocessing."""
+from lightgbm import LGBMRegressor
 from sklearn.compose import ColumnTransformer, make_column_selector
 from sklearn.impute import SimpleImputer
-from sklearn.linear_model import Ridge
 from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import FunctionTransformer, OneHotEncoder, StandardScaler
+from sklearn.preprocessing import FunctionTransformer, OneHotEncoder
 
 from .features import build_features
 
@@ -17,7 +17,6 @@ def build_model(columns, config):
     ])
     numbers = Pipeline([
         ('impute', SimpleImputer(strategy='median', add_indicator=True, keep_empty_features=True)),
-        ('scale', StandardScaler()),
     ])
     transform = ColumnTransformer([
         ('categorical', encoder, make_column_selector(dtype_exclude='number')),
@@ -26,5 +25,17 @@ def build_model(columns, config):
     return Pipeline([
         ('prepare', FunctionTransformer(build_features, validate=False)),
         ('features', transform),
-        ('model', Ridge(alpha=config.get('ridge_alpha', 100.), solver='lsqr')),
+        ('model', LGBMRegressor(
+            objective='regression_l1',
+            n_estimators=500,
+            learning_rate=0.05,
+            num_leaves=31,
+            min_child_samples=30,
+            subsample=0.8,
+            subsample_freq=1,
+            colsample_bytree=0.8,
+            random_state=42,
+            n_jobs=4,
+            verbosity=-1,
+        )),
     ])
