@@ -499,7 +499,11 @@ def test_cli_rejects_invalid_rpm_before_run(rpm):
         run_loop.assert_not_called()
 
 
-def test_gemini_request_and_multipart_response():
+@pytest.mark.parametrize('model, output_tokens, thinking_config', [
+    ('gemini-3.8-flash', 16384, None),
+    ('gemini-4-hydrogen', 32768, {'thinkingLevel': 'LOW'}),
+])
+def test_gemini_request_and_multipart_response(model, output_tokens, thinking_config):
     from io import BytesIO
     proposal = {'hypothesis': 'New feature', 'files': {EDITABLE[0]: 'def build_features(frame):\n    return frame\n'}}
     content = json.dumps(proposal)
@@ -510,15 +514,17 @@ def test_gemini_request_and_multipart_response():
     with patch.dict(os.environ, {'GEMINI_API_KEY': 'gemini-secret'}, clear=True), \
             patch('crude_production_autoresearch.research.urlopen',
                   return_value=BytesIO(json.dumps(response).encode())) as request:
-        assert propose(context, provider='gemini') == proposal
+        assert propose(context, model=model, provider='gemini') == proposal
     sent = request.call_args.args[0]
-    assert sent.full_url == 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent'
+    assert sent.full_url == f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent'
     assert sent.get_header('X-goog-api-key') == 'gemini-secret'
     payload = json.loads(sent.data)
     assert payload['systemInstruction']['parts'][0]['text'] == context['instructions']
     assert json.loads(payload['contents'][0]['parts'][0]['text']) == {'files': {}, 'history': []}
     # TextResponseFormat.MimeType is a protobuf enum, not a MIME string.
     assert payload['generationConfig']['responseFormat']['text']['mimeType'] == 'APPLICATION_JSON'
+    assert payload['generationConfig']['maxOutputTokens'] == output_tokens
+    assert payload['generationConfig'].get('thinkingConfig') == thinking_config
     assert 'gemini-secret' not in sent.full_url + json.dumps(payload)
 
 
