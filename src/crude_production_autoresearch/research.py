@@ -476,10 +476,11 @@ def _proposal_context(worktree, instructions, manifest, history, best_score):
 def _commit_proposal(worktree, output, entry, proposal):
     """Persist the proposal before validating and committing its allowed edits."""
     number = entry['experiment']
+    artifact_number = entry.get('artifact_number', number)
     if isinstance(proposal, dict) and isinstance(proposal.get('hypothesis'), str):
         entry['hypothesis'] = proposal['hypothesis']
-    (output / f'proposal_{number:03d}.json').write_text(json.dumps(proposal, indent=2), encoding='utf-8')
     write_json(output / 'pending.json', entry)
+    (output / f'proposal_{artifact_number:03d}.json').write_text(json.dumps(proposal, indent=2), encoding='utf-8')
     progress(f'Ensayo {number}: validando propuesta: {entry["hypothesis"]}')
     apply_proposal(worktree, proposal)
     progress(f'Ensayo {number}: guardando candidato en Git')
@@ -522,7 +523,9 @@ def run_locked(root, output, proposer, experiments, timeout, resume, provider, m
     best = confirmed[-1] if confirmed else None
     best_commit = best['commit'] if best else protocol['initial_commit']
     best_score = best['metrics']['candidate']['mae'] if best else None
-    best_run = str(output / f"run_{best['experiment']:03d}") if best else None
+    best_run = str(output / f"run_{best.get('artifact_number', best['experiment']):03d}") if best else None
+    numbered_artifacts = [entry['artifact_number'] for entry in history if 'artifact_number' in entry]
+    next_artifact = max(numbered_artifacts) + 1 if numbered_artifacts else None
     first = max((entry['experiment'] for entry in history), default=-1) + 1
     instructions = (worktree / 'program.md').read_text(encoding='utf-8')
     execution = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ')
@@ -545,13 +548,19 @@ def run_locked(root, output, proposer, experiments, timeout, resume, provider, m
         stop = False
         write_json(output / 'pending.json', entry)
         try:
+            artifact_number = number
             if number:
                 context = _proposal_context(worktree, instructions, manifest, history, best_score)
                 proposal = proposer(context)
+                if next_artifact is not None:
+                    artifact_number = next_artifact
+                    entry['artifact_number'] = artifact_number
+                    next_artifact += 1
                 _commit_proposal(worktree, output, entry, proposal)
             entry['commit'] = git(worktree, 'rev-parse', 'HEAD')
             write_json(output / 'pending.json', entry)
-            values = train(worktree, config, output / f'run_{number:03d}', timeout)
+            run_path = output / f'run_{artifact_number:03d}'
+            values = train(worktree, config, run_path, timeout)
             if fingerprints(fixed) != hashes:
                 raise RuntimeError('A protected file or frozen dataset changed; stopping')
             changes = git(worktree, 'status', '--porcelain', '--untracked-files=all')
@@ -562,7 +571,7 @@ def run_locked(root, output, proposer, experiments, timeout, resume, provider, m
             entry['metrics'] = values
             if not number or score < best_score:
                 best_score, best_commit = score, entry['commit']
-                best_run = str(output / f'run_{number:03d}')
+                best_run = str(run_path)
                 entry['status'] = 'baseline' if not number else 'keep'
             else:
                 entry['status'] = 'discard'

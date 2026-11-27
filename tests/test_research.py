@@ -227,6 +227,30 @@ def test_resume_rejects_changed_frozen_data_and_protocol(research):
     assert len(read_entries(research.output)) == 1
 
 
+def test_resume_continues_compact_artifact_numbers(research):
+    run(research.root, research.output, lambda context: make_proposal(.4), experiments=1)
+    history = read_entries(research.output)
+    history[1]['artifact_number'] = 1
+    path = research.output / 'history.jsonl'
+    path.write_text(''.join(json.dumps(entry) + '\n' for entry in history))
+
+    def propose_after_failure(context):
+        if context['history'][-1]['experiment'] == 1:
+            raise RuntimeError('No proposal')
+        return make_proposal(.3)
+
+    summary = run(research.root, research.output, propose_after_failure, experiments=2, resume=True)
+    history = read_entries(research.output)
+    assert 'artifact_number' not in history[2]
+    assert history[3]['artifact_number'] == 2
+    assert (research.output / 'proposal_002.json').is_file()
+    assert not (research.output / 'proposal_003.json').exists()
+    assert summary['best_run'] == str(research.output / 'run_002')
+    assert summary['attempts'] == 3
+    resumed = run(research.root, research.output, lambda context: None, experiments=0, resume=True)
+    assert resumed['best_run'] == summary['best_run']
+
+
 def test_resume_allows_controller_updates_but_checks_frozen_copies(research):
     controller = Path('src/crude_production_autoresearch/research.py')
     controller_test = Path('tests/test_research.py')
