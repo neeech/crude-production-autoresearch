@@ -84,11 +84,12 @@ def build_features(frame):
         'pet_rate_m2', 'pet_rate_m3', 'pet_rate_m4', 'pet_rate_m5', 'pet_rate_m6', 'pet_rate_m12',
         'projected_pet_m2',
         'pet_mean_3m', 'pet_std_3m', 'pet_min_3m', 'pet_max_3m',
-        'pet_mean_6m', 'pet_std_6m', 'pet_min_6m', 'pet_max_6m',
+        'pet_mean_6m', 'pet_std_6m', 'pet_min_6m', 'pet_max_6m', 'pet_cv_6m', 'pet_range_ratio_6m',
         'pet_mean_12m', 'pet_std_12m', 'pet_max_12m', 'months_since_max_pet',
         'tef_mean_3m', 'tef_mean_6m', 'tef_median_6m', 'tef_max_6m', 'tef_std_6m', 'tef_min_6m',
         'tef_mean_12m', 'tef_ewm', 'tef_diff_m2_mean6', 'tef_ratio_m2_mean6', 'tef_ratio_m2_m3',
-        'pet_rate_mean_3m', 'pet_rate_mean_6m', 'pet_rate_std_6m', 'pet_rate_cv_6m',
+        'tef_diff_m2_ewm', 'tef_ratio_m2_ewm',
+        'pet_rate_mean_3m', 'pet_rate_mean_6m', 'pet_rate_median_6m', 'pet_rate_std_6m', 'pet_rate_cv_6m',
         'pet_rate_mean_12m', 'pet_rate_max_12m',
         'pet_rate_w3m', 'pet_rate_w6m', 'pet_rate_w12m',
         'pet_rate_mid_4_6m', 'pet_rate_old_7_12m',
@@ -105,6 +106,7 @@ def build_features(frame):
         'res_cal_scale', 'res_proj_m2', 'res_tef_norm_proj', 'res_rate_m2_tef_max6',
         'res_rate3m_proj', 'res_rate3m_tef6', 'res_wrate3m_proj', 'res_wrate6m_proj',
         'res_wrate3m_tef_ewm', 'res_ewm_proj', 'res_exp_proj_3m', 'res_exp_proj_6m',
+        'res_med_rate6m_proj', 'res_med_rate6m_tef_ewm',
         'gas_m2', 'gas_mean_3m', 'gas_mean_6m', 'gas_rate_m2', 'gas_rate_w3m', 'gas_rate_w6m',
         'agua_m2', 'agua_mean_3m', 'agua_mean_6m', 'agua_rate_m2', 'agua_rate_w6m',
         'liquid_rate_m2', 'liquid_rate_w6m', 'liquid_rate_ratio_m2_w6m',
@@ -412,6 +414,9 @@ def build_features(frame):
         cols['pet_std_6m'][i] = p_std_6
         cols['pet_min_6m'][i] = p_min_6
         cols['pet_max_6m'][i] = p_max_6
+        cols['pet_cv_6m'][i] = _safe_div(p_std_6, p_mean_6)
+        if not math.isnan(p_max_6) and not math.isnan(p_min_6):
+            cols['pet_range_ratio_6m'][i] = _safe_div(p_max_6 - p_min_6, p_mean_6)
         cols['pet_mean_12m'][i] = p_mean_12
         cols['pet_std_12m'][i] = p_std_12
         cols['pet_max_12m'][i] = p_max_12
@@ -434,12 +439,17 @@ def build_features(frame):
             cols['tef_diff_m2_mean6'][i] = tef_m2 - t_mean_6
         cols['tef_ratio_m2_mean6'][i] = _safe_div(tef_m2, t_mean_6)
         cols['tef_ratio_m2_m3'][i] = _safe_div(tef_m2, tef_m3)
+        if not math.isnan(tef_m2) and not math.isnan(t_ewm):
+            cols['tef_diff_m2_ewm'][i] = tef_m2 - t_ewm
+        cols['tef_ratio_m2_ewm'][i] = _safe_div(tef_m2, t_ewm)
 
         r_mean_3, _, _, _ = _stats(rate_3)
         r_mean_6, r_std_6, _, _ = _stats(rate_6)
+        r_med_6 = _median(rate_6)
         r_mean_12, _, _, r_max_12 = _stats(rate_12)
         cols['pet_rate_mean_3m'][i] = r_mean_3
         cols['pet_rate_mean_6m'][i] = r_mean_6
+        cols['pet_rate_median_6m'][i] = r_med_6
         cols['pet_rate_std_6m'][i] = r_std_6
         cols['pet_rate_cv_6m'][i] = _safe_div(r_std_6, r_mean_6)
         cols['pet_rate_mean_12m'][i] = r_mean_12
@@ -544,6 +554,10 @@ def build_features(frame):
                 cols['res_exp_proj_3m'][i] = exp_proj_3 - lp_val
             if not math.isnan(exp_proj):
                 cols['res_exp_proj_6m'][i] = exp_proj - lp_val
+            if not math.isnan(r_med_6) and not math.isnan(dim):
+                cols['res_med_rate6m_proj'][i] = r_med_6 * dim - lp_val
+            if not math.isnan(r_med_6) and not math.isnan(t_ewm):
+                cols['res_med_rate6m_tef_ewm'][i] = r_med_6 * t_ewm - lp_val
 
         gas_m2 = gas_by_m.get(2, math.nan)
         agua_m2 = agua_by_m.get(2, math.nan)
