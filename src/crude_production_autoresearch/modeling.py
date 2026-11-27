@@ -1,8 +1,9 @@
-"""Editable regression factory. Residual LGBMRegressor over persistence with native NaN and categorical handling."""
+"""Editable regression factory. Residual ensemble of LGBMRegressor and HistGradientBoostingRegressor over persistence."""
 import numpy as np
 import pandas as pd
 from lightgbm import LGBMRegressor
 from sklearn.base import BaseEstimator, RegressorMixin, TransformerMixin, clone
+from sklearn.ensemble import HistGradientBoostingRegressor, VotingRegressor
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import FunctionTransformer
 
@@ -73,23 +74,39 @@ class NativeLGBMPreprocessor(BaseEstimator, TransformerMixin):
 
 def build_model(columns, config):
     """Choose columns after feature creation, including new experimental columns."""
+    lgbm = LGBMRegressor(
+        objective='regression_l1',
+        n_estimators=1200,
+        learning_rate=0.025,
+        num_leaves=45,
+        min_child_samples=40,
+        subsample=0.8,
+        subsample_freq=1,
+        colsample_bytree=0.7,
+        reg_lambda=2.0,
+        cat_smooth=20.0,
+        random_state=42,
+        n_jobs=4,
+        verbosity=-1,
+    )
+    hgb = HistGradientBoostingRegressor(
+        loss='absolute_error',
+        max_iter=1000,
+        learning_rate=0.03,
+        max_leaf_nodes=45,
+        min_samples_leaf=40,
+        l2_regularization=2.0,
+        categorical_features='from_dtype',
+        early_stopping=False,
+        random_state=42,
+    )
+    ensemble = VotingRegressor(
+        estimators=[('lgbm', lgbm), ('hgb', hgb)],
+        weights=[0.75, 0.25],
+    )
     pipeline = Pipeline([
         ('prepare', FunctionTransformer(build_features, validate=False)),
         ('features', NativeLGBMPreprocessor(min_category_frequency=config['min_category_frequency'])),
-        ('model', LGBMRegressor(
-            objective='regression_l1',
-            n_estimators=1200,
-            learning_rate=0.025,
-            num_leaves=45,
-            min_child_samples=40,
-            subsample=0.8,
-            subsample_freq=1,
-            colsample_bytree=0.7,
-            reg_lambda=2.0,
-            cat_smooth=20.0,
-            random_state=42,
-            n_jobs=4,
-            verbosity=-1,
-        )),
+        ('model', ensemble),
     ])
     return ResidualPersistenceRegressor(estimator=pipeline, baseline_col='last_prod_pet')
