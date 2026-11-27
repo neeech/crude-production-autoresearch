@@ -1,4 +1,4 @@
-"""Editable regression factory. Residual ensemble of LGBMRegressor, HistGradientBoostingRegressor and XGBRegressor over persistence."""
+"""Editable regression factory. Residual ensemble of LGBMRegressor, LGBM-ExtraTrees, HistGradientBoostingRegressor and XGBRegressor over persistence."""
 import numpy as np
 import pandas as pd
 from lightgbm import LGBMRegressor
@@ -90,6 +90,22 @@ def build_model(columns, config):
         n_jobs=4,
         verbosity=-1,
     )
+    lgbm_et = LGBMRegressor(
+        objective='regression_l1',
+        extra_trees=True,
+        n_estimators=1200,
+        learning_rate=0.025,
+        num_leaves=45,
+        min_child_samples=40,
+        subsample=0.8,
+        subsample_freq=1,
+        colsample_bytree=0.7,
+        reg_lambda=2.0,
+        cat_smooth=20.0,
+        random_state=42,
+        n_jobs=4,
+        verbosity=-1,
+    )
     hgb = HistGradientBoostingRegressor(
         loss='absolute_error',
         max_iter=1000,
@@ -116,8 +132,8 @@ def build_model(columns, config):
         n_jobs=4,
     )
     ensemble = VotingRegressor(
-        estimators=[('lgbm', lgbm), ('hgb', hgb), ('xgb', xgb)],
-        weights=[0.65, 0.20, 0.15],
+        estimators=[('lgbm', lgbm), ('lgbm_et', lgbm_et), ('hgb', hgb), ('xgb', xgb)],
+        weights=[0.45, 0.25, 0.15, 0.15],
     )
     pipeline = Pipeline([
         ('prepare', FunctionTransformer(build_features, validate=False)),
