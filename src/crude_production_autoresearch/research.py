@@ -24,6 +24,8 @@ from urllib.request import Request, urlopen
 ROOT = Path(__file__).resolve().parents[2]
 EDITABLE = ('src/crude_production_autoresearch/features.py',
             'src/crude_production_autoresearch/modeling.py')
+CONTROLLER_FILES = frozenset({'src/crude_production_autoresearch/research.py',
+                              'tests/test_research.py'})
 DEFAULT_MODELS = {'groq': 'openai/gpt-oss-120b', 'gemini': 'gemini-3.8-flash'}
 API_KEYS = {'groq': 'GROQ_API_KEY', 'gemini': 'GEMINI_API_KEY'}
 API_ATTEMPTS = 3
@@ -430,10 +432,12 @@ def _resume_research(root, output):
         raise ValueError('Protected files or frozen data changed; cannot resume')
     if git(worktree, 'branch', '--show-current') != protocol['branch']:
         raise ValueError('Research worktree is on a different branch')
-    # The frozen checkout defines the protocol; reject changed local instructions/config/code.
+    # Controller updates can resume an older run. Their frozen copies were checked above.
     for path in fixed:
         if path.is_relative_to(worktree):
             relative = path.relative_to(worktree)
+            if relative.as_posix() in CONTROLLER_FILES:
+                continue
             if fingerprints([root / relative])[str(root / relative)] != hashes[str(path)]:
                 raise ValueError(f'Protocol differs from the current checkout: {relative}')
     history_path = output / 'history.jsonl'

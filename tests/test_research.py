@@ -227,6 +227,30 @@ def test_resume_rejects_changed_frozen_data_and_protocol(research):
     assert len(read_entries(research.output)) == 1
 
 
+def test_resume_allows_controller_updates_but_checks_frozen_copies(research):
+    controller = Path('src/crude_production_autoresearch/research.py')
+    controller_test = Path('tests/test_research.py')
+    (research.root / controller_test.parent).mkdir()
+    for path in (controller, controller_test):
+        (research.root / path).write_text('# original controller version\n')
+    git(research.root, 'add', controller.as_posix(), controller_test.as_posix())
+    git(research.root, 'commit', '-m', 'Add controller files')
+    run(research.root, research.output, lambda context: None, experiments=0)
+
+    for path in (controller, controller_test):
+        (research.root / path).write_text('# updated controller version\n')
+    git(research.root, 'commit', '-am', 'Update controller files')
+
+    summary = run(research.root, research.output, lambda context: make_proposal(.4),
+                  experiments=1, resume=True)
+    assert summary['best_mae'] == .4
+    frozen_controller = research.output / 'worktree' / controller
+    assert frozen_controller.read_text() == '# original controller version\n'
+    frozen_controller.write_text('# modified frozen controller\n')
+    with pytest.raises(ValueError, match='Protected files or frozen data changed'):
+        run(research.root, research.output, lambda context: None, experiments=0, resume=True)
+
+
 def test_research_cannot_run_twice_at_the_same_time(research):
     from crude_production_autoresearch.research import research_lock
     with research_lock(research.output):
