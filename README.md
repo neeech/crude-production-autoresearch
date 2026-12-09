@@ -24,8 +24,7 @@ La descarga oficial de producción no convencional se guarda en
 no existe; sin esa opción se usa el snapshot local. Para cambiar de snapshot,
 conservar una copia y su hash antes de reemplazarlo. La ingesta registra URL,
 SHA-256, configuración y tamaños efectivos en `data/processed_oil/manifest.json`.
-El CSV y las particiones nuevas se ignoran en Git. Los datos anteriores de compra
-no son inputs de la tarea nueva.
+El CSV y las particiones nuevas se ignoran en Git.
 
 Fuente: [Secretaría de Energía — Capítulo IV](http://datos.energia.gob.ar/dataset/produccion-de-petroleo-y-gas-por-pozo).
 La URL directa está fijada en `preprocess.py` y el manifiesto.
@@ -121,10 +120,8 @@ mantiene mejor commit e historial sin repetir baselines. Dos ejecuciones de la
 misma investigación no pueden correr simultáneamente. Ctrl+C permite recuperar
 el intento interrumpido. Las opciones de proveedor/modelo se indican de nuevo.
 
-Las investigaciones antiguas de clasificación no se pueden reanudar con el
-protocolo de MAE: iniciar una investigación nueva. No se borran sus artefactos
-ni se comparan scores entre tareas. Para incorporar un resultado, revisar los
-commits aceptados antes de hacer cherry-pick.
+Para incorporar un resultado, revisar los commits aceptados antes de hacer
+cherry-pick.
 
 El test debe permanecer fuera de selección de features, modelos y presupuesto.
 Los artefactos de `train.py` son evaluaciones de validación; no se ejecuta test
