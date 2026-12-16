@@ -29,7 +29,7 @@ CONTROLLER_FILES = frozenset({'src/crude_production_autoresearch/research.py',
 DEFAULT_MODELS = {'groq': 'openai/gpt-oss-120b', 'gemini': 'gemini-3.8-flash'}
 API_KEYS = {'groq': 'GROQ_API_KEY', 'gemini': 'GEMINI_API_KEY'}
 API_ATTEMPTS = 3
-API_TIMEOUT = 180
+API_TIMEOUT = 600
 LOGGER = logging.getLogger('autoresearch.progress')
 
 
@@ -144,15 +144,11 @@ def _proposal_request(context, model, provider, key):
                                  'files': {'type': 'object',
                                            'additionalProperties': False,
                                            'properties': {name: {'type': 'string'} for name in EDITABLE}}}}
-        generation_config = {'maxOutputTokens': 16384,
-                             'responseFormat': {'text': {'mimeType': 'APPLICATION_JSON',
-                                                         'schema': schema}}}
-        if model == 'gemini-4-hydrogen':
-            # Leave room for both reasoning tokens and the complete Python files.
-            generation_config.update(maxOutputTokens=32768, thinkingConfig={'thinkingLevel': 'LOW'})
         payload = {'systemInstruction': {'parts': [{'text': context['instructions']}]},
                    'contents': [{'role': 'user', 'parts': [{'text': user_content}]}],
-                   'generationConfig': generation_config}
+                   'generationConfig': {'maxOutputTokens': 65536,
+                                        'responseFormat': {'text': {'mimeType': 'APPLICATION_JSON',
+                                                                    'schema': schema}}}}
     return Request(url, json.dumps(payload).encode(), headers)
 
 
